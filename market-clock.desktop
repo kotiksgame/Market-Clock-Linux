@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Биржевые часы
+GenericName=Торговые сессии
+Comment=Суточный циферблат мировых бирж
+Exec=/media/KOT/HOME/Traiding/market-clock/market_clock.py
+Icon=preferences-system-time
+Terminal=false
+Categories=Office;Finance;
+Keywords=forex;exchange;clock;биржи;форекс;сессии;
+StartupNotify=true
