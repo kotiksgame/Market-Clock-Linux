@@ -37,9 +37,12 @@ from sessions import (
     LANE_ORDER,
     build_state,
     lane_markets,
+    live_rush_arcs,
     ru_date,
     stock_views,
 )
+
+RUSH_COLOR = (0.64, 0.95, 0.62)
 
 BG = (0.071, 0.078, 0.094)
 PANEL = (0.094, 0.110, 0.133)
@@ -511,16 +514,28 @@ class ClockFace(Gtk.DrawingArea):
                 open_arcs.append((start, dur))
         for start, dur in open_arcs:
             self._paint_open(cr, cx, cy, lane_r, start, dur, stroke, color, hot)
+        self._paint_rush(cr, state, cx, cy, lane, lane_r, stroke)
 
     def _paint_open(self, cr, cx, cy, lane_r, start, dur, stroke, color, hot):
-        glow = tuple(channel + (1 - channel) * 0.22 for channel in color)
-        core = tuple(channel + (1 - channel) * 0.42 for channel in color)
-        stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 7, (*color, 0.28))
-        stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 2, (*glow, 0.95))
+        glow = tuple(channel + (1 - channel) * 0.30 for channel in color)
+        core = tuple(channel + (1 - channel) * 0.55 for channel in color)
+        stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 8, (*color, 0.38))
+        stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 2, (*glow, 1))
         stroke_span(cr, cx, cy, lane_r, start, dur, stroke, (*core, 1))
         if hot:
             stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 4, (1, 1, 1, 0.35))
             stroke_span(cr, cx, cy, lane_r, start, dur, stroke, (*core, 1))
+
+    def _paint_rush(self, cr, state, cx, cy, lane, lane_r, stroke):
+        arcs = []
+        for market in lane_markets(lane):
+            for start, dur in live_rush_arcs(market, state.now):
+                if any(abs(start - seen) < 0.02 and abs(dur - seen_dur) < 0.02 for seen, seen_dur in arcs):
+                    continue
+                arcs.append((start, dur))
+        for start, dur in arcs:
+            stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 10, (*RUSH_COLOR, 0.34))
+            stroke_span(cr, cx, cy, lane_r, start, dur, stroke + 3, (*RUSH_COLOR, 1))
 
     @staticmethod
     def _arc_contains(start, dur, hour):
@@ -853,6 +868,7 @@ class MainWindow(Gtk.Window):
         note.set_markup(
             '<span size="8000" foreground="#7e8792">'
             "Золотая дуга — Лондон и Нью-Йорк вместе. "
+            "Светло-зелёный сектор — первые и последние 45 минут каждой основной сессии, только пока они идут. "
             "Дуги в сутках UTC, с летним временем и выходными. Праздники бирж не учтены."
             "</span>"
         )

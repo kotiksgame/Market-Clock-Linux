@@ -426,6 +426,59 @@ def _to_dial(start: datetime, end: datetime) -> tuple[float, float]:
     return hour, dur
 
 
+# Самые плотные минуты кассовой сессии: старт основной сессии и подход к её закрытию.
+# Сектор рисуется только пока это окно идёт, а не весь день.
+RUSH_MINUTES = 45
+
+
+def _minutes(pair: tuple[int, int]) -> int:
+    return pair[0] * 60 + pair[1]
+
+
+def _pair(minutes: int) -> tuple[int, int]:
+    minutes %= 24 * 60
+    return minutes // 60, minutes % 60
+
+
+def rush_windows(market: Market) -> tuple[tuple[tuple[int, int], tuple[int, int]], ...]:
+    """Местные [start, end) открытия и закрытия каждой основной сессии."""
+    windows = []
+    for span in market.spans:
+        if span.kind != "main":
+            continue
+        start = _minutes(span.start)
+        end = _minutes(span.end)
+        length = end - start
+        if length < 60:
+            continue
+        rush = min(RUSH_MINUTES, length // 3)
+        if rush < 20:
+            continue
+        windows.append((_pair(start), _pair(start + rush)))
+        windows.append((_pair(end - rush), _pair(end)))
+    return tuple(windows)
+
+
+def live_rush_arcs(market: Market, now: datetime) -> list[tuple[float, float]]:
+    """Дуги циферблата для окон, внутри которых биржа находится прямо сейчас."""
+    windows = rush_windows(market)
+    if not windows:
+        return []
+    tz = ZoneInfo(market.tz)
+    local = now.astimezone(tz)
+    if local.weekday() not in market.days:
+        return []
+    arcs: list[tuple[float, float]] = []
+    for start_hm, end_hm in windows:
+        start = _wall(local.date(), start_hm[0], start_hm[1], tz)
+        end = _wall(local.date(), end_hm[0], end_hm[1], tz)
+        if end <= start:
+            end += timedelta(days=1)
+        if start <= now < end:
+            arcs.append(_to_dial(start, end))
+    return arcs
+
+
 @dataclass
 class MarketView:
     market: Market
@@ -693,6 +746,34 @@ def check() -> None:
         raise SystemExit(f"FAIL ASX pre-open {st.markets['asx'].kind}")
     if st.markets["nyse"].tone != "weekend":
         raise SystemExit("FAIL NY still weekend")
+
+    london_open = datetime(2026, 11, 30, 8, 10, tzinfo=timezone.utc)
+    london_mid = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+    london_close = datetime(2026, 11, 30, 16, 10, tzinfo=timezone.utc)
+    ny_open = datetime(2026, 11, 30, 14, 40, tzinfo=timezone.utc)
+    tokyo_open = datetime(2026, 11, 30, 0, 10, tzinfo=timezone.utc)
+    tokyo_mid = datetime(2026, 11, 30, 1, 20, tzinfo=timezone.utc)
+    tokyo_morn_close = datetime(2026, 11, 30, 2, 0, tzinfo=timezone.utc)
+    if not live_rush_arcs(BY_ID["lse"], london_open):
+        raise SystemExit("FAIL LSE opening rush")
+    if live_rush_arcs(BY_ID["lse"], london_mid):
+        raise SystemExit("FAIL LSE should be quiet at midday")
+    if not live_rush_arcs(BY_ID["lse"], london_close):
+        raise SystemExit("FAIL LSE closing rush")
+    if not live_rush_arcs(BY_ID["nyse"], ny_open):
+        raise SystemExit("FAIL NYSE opening rush")
+    if live_rush_arcs(BY_ID["nyse"], london_close):
+        raise SystemExit("FAIL NYSE is mid-session at 16:10 UTC")
+    if live_rush_arcs(BY_ID["nyse"], sunday):
+        raise SystemExit("FAIL NYSE rush on weekend")
+    if not live_rush_arcs(BY_ID["tse"], tokyo_open):
+        raise SystemExit("FAIL TSE opening rush")
+    if live_rush_arcs(BY_ID["tse"], tokyo_mid):
+        raise SystemExit("FAIL TSE rush should have ended")
+    if not live_rush_arcs(BY_ID["tse"], tokyo_morn_close):
+        raise SystemExit("FAIL TSE morning close")
+    if live_rush_arcs(BY_ID["asx"], syd):
+        raise SystemExit("FAIL premarket is not the cash open")
 
     print("sessions ok")
     now = datetime.now(timezone.utc)
