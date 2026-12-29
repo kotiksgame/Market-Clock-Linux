@@ -67,13 +67,14 @@ jobs:
       - name: Install GTK
         run: |
           brew install gtk+3 pygobject3 adwaita-icon-theme python
-          "$(brew --prefix)/bin/python3" -m pip install pyinstaller tzdata
+          "$(brew --prefix)/bin/python3" -m venv --system-site-packages .venv
+          .venv/bin/pip install pyinstaller tzdata
       - name: Check schedule
         run: |
-          "$(brew --prefix)/bin/python3" market_clock.py --check
+          .venv/bin/python3 market_clock.py --check
       - name: Build
         run: |
-          "$(brew --prefix)/bin/python3" packaging/build_desktop.py
+          .venv/bin/python3 packaging/build_desktop.py
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm
@@ -86,13 +87,14 @@ jobs:
       - name: Install GTK
         run: |
           brew install gtk+3 pygobject3 adwaita-icon-theme python
-          "$(brew --prefix)/bin/python3" -m pip install pyinstaller tzdata
+          "$(brew --prefix)/bin/python3" -m venv --system-site-packages .venv
+          .venv/bin/pip install pyinstaller tzdata
       - name: Check schedule
         run: |
-          "$(brew --prefix)/bin/python3" market_clock.py --check
+          .venv/bin/python3 market_clock.py --check
       - name: Build
         run: |
-          "$(brew --prefix)/bin/python3" packaging/build_desktop.py
+          .venv/bin/python3 packaging/build_desktop.py
       - uses: actions/upload-artifact@v4
         with:
           name: macos-intel
