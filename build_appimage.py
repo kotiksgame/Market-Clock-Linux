@@ -248,7 +248,7 @@ def build():
         seeds.append(so)
     for so in (dist / "cairo").rglob("*.so"):
         seeds.append(so)
-    for so in (lib / "python3.11" / "lib-dynload").glob("*.so"):
+    for so in (lib / py_tag / "lib-dynload").glob("*.so"):
         seeds.append(so)
     seeds.append(HOST_LIB / "libgtk-3.so.0")
     for so in (lib / "gdk-pixbuf-2.0").rglob("*.so"):

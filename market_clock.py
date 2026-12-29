@@ -1113,6 +1113,8 @@ def main():
         print(platform_support.VERSION)
         return
     if args.check:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         from sessions import check
 
         check()
