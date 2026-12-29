@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 BUILD = ROOT / "build" / "desktop"
+GTK_RUNTIME = ROOT / "build" / "gtk-runtime"
 VERSION = "1.2.0"
 
 
@@ -234,7 +235,7 @@ def main() -> None:
     if sys.platform not in {"win32", "darwin"}:
         raise SystemExit("Этот сборщик только для Windows и macOS")
     pref = prefix()
-    gtk_src = BUILD / "gtk-runtime"
+    gtk_src = GTK_RUNTIME
     if gtk_src.exists():
         shutil.rmtree(gtk_src)
     copy_gtk(gtk_src, pref)
