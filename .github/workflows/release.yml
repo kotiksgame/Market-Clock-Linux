@@ -66,9 +66,11 @@ jobs:
           brew install gtk+3 pygobject3 adwaita-icon-theme python
           "$(brew --prefix)/bin/python3" -m pip install pyinstaller tzdata
       - name: Check schedule
-        run: "$(brew --prefix)/bin/python3" market_clock.py --check
+        run: |
+          "$(brew --prefix)/bin/python3" market_clock.py --check
       - name: Build
-        run: "$(brew --prefix)/bin/python3" packaging/build_desktop.py
+        run: |
+          "$(brew --prefix)/bin/python3" packaging/build_desktop.py
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm
@@ -83,9 +85,11 @@ jobs:
           brew install gtk+3 pygobject3 adwaita-icon-theme python
           "$(brew --prefix)/bin/python3" -m pip install pyinstaller tzdata
       - name: Check schedule
-        run: "$(brew --prefix)/bin/python3" market_clock.py --check
+        run: |
+          "$(brew --prefix)/bin/python3" market_clock.py --check
       - name: Build
-        run: "$(brew --prefix)/bin/python3" packaging/build_desktop.py
+        run: |
+          "$(brew --prefix)/bin/python3" packaging/build_desktop.py
       - uses: actions/upload-artifact@v4
         with:
           name: macos-intel
@@ -104,4 +108,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
-          generate_release_notes: true
+          generate_release_notes: false
