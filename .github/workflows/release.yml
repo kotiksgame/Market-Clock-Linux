@@ -1,0 +1,107 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 libgtk-3-0 libglib2.0-bin
+      - name: Check schedule
+        run: python3 market_clock.py --check
+      - name: Build AppImage
+        run: python3 build_appimage.py
+      - name: Rename
+        run: mv MarketClock-x86_64.AppImage MarketClock-1.2.0-linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: MarketClock-1.2.0-linux-x86_64.AppImage
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-python-cairo
+            mingw-w64-ucrt-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-python-tzdata
+            mingw-w64-ucrt-x86_64-binutils
+      - name: Check schedule
+        run: python market_clock.py --check
+      - name: Build
+        run: python packaging/build_desktop.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/MarketClock-1.2.0-windows-x64.zip
+
+  macos-arm:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK
+        run: |
+          brew install gtk+3 pygobject3 adwaita-icon-theme python
+          "$(brew --prefix)/bin/python3" -m pip install pyinstaller tzdata
+      - name: Check schedule
+        run: "$(brew --prefix)/bin/python3" market_clock.py --check
+      - name: Build
+        run: "$(brew --prefix)/bin/python3" packaging/build_desktop.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm
+          path: dist/MarketClock-1.2.0-macos-*.zip
+
+  macos-intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK
+        run: |
+          brew install gtk+3 pygobject3 adwaita-icon-theme python
+          "$(brew --prefix)/bin/python3" -m pip install pyinstaller tzdata
+      - name: Check schedule
+        run: "$(brew --prefix)/bin/python3" market_clock.py --check
+      - name: Build
+        run: "$(brew --prefix)/bin/python3" packaging/build_desktop.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-intel
+          path: dist/MarketClock-1.2.0-macos-*.zip
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows, macos-arm, macos-intel]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

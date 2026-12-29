@@ -2,9 +2,12 @@
 Version=1.0
 Type=Application
 Name=Биржевые часы
+Name[en]=Market Clock
 GenericName=Торговые сессии
+GenericName[en]=Trading sessions
 Comment=Суточный циферблат мировых бирж
-Exec=/media/KOT/HOME/Traiding/market-clock/market_clock.py
+Comment[en]=24-hour dial of world exchange sessions
+Exec=market_clock.py
 Icon=preferences-system-time
 Terminal=false
 Categories=Office;Finance;

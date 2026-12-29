@@ -9,7 +9,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import i18n
+
+try:
+    ZoneInfo("UTC")
+except ZoneInfoNotFoundError as exc:
+    raise SystemExit(
+        __import__("i18n").t("tz_missing")
+    ) from exc
 
 WEEKDAYS = frozenset(range(5))  # пн–пт
 SUN_TO_THU = frozenset({6, 0, 1, 2, 3})
@@ -354,12 +363,12 @@ def fmt_delta(delta: timedelta) -> str:
     hours, sec = divmod(sec, 3600)
     minutes, seconds = divmod(sec, 60)
     if days:
-        return f"{days} д {hours} ч"
+        return i18n.t("days_hours", days=days, hours=hours)
     if hours:
-        return f"{hours} ч {minutes:02d} мин"
+        return i18n.t("hours_min", hours=hours, minutes=minutes)
     if minutes:
-        return f"{minutes} мин"
-    return f"{seconds} с"
+        return i18n.t("minutes", minutes=minutes)
+    return i18n.t("seconds", seconds=seconds)
 
 
 def fmt_when(moment: datetime, now: datetime, tz_name: str) -> str:
@@ -368,17 +377,14 @@ def fmt_when(moment: datetime, now: datetime, tz_name: str) -> str:
     now_l = now.astimezone(tz)
     hm = loc.strftime("%H:%M")
     if loc.date() == now_l.date():
-        return f"через {fmt_delta(moment - now)}"
+        return i18n.t("in", delta=fmt_delta(moment - now))
     if loc.date() == now_l.date() + timedelta(days=1):
-        return f"завтра {hm}"
-    return f"{SHORT_DAYS[loc.weekday()]} {hm}"
+        return i18n.t("tomorrow", hm=hm)
+    return f"{i18n.short_day(loc.weekday())} {hm}"
 
 
 def ru_date(moment: datetime) -> str:
-    return (
-        f"{WEEKDAYS_RU[moment.weekday()]}, "
-        f"{moment.day} {MONTHS_RU[moment.month - 1]}"
-    )
+    return i18n.format_date(moment)
 
 
 def _dedupe(arcs: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -553,7 +559,7 @@ def describe(market: Market, now: datetime) -> MarketView:
     abbr = zone_abbr(local_now, market.tz)
     main_local = ", ".join(_range(s) for s in market.spans if s.kind == "main")
     extra_bits = [
-        f"{KIND_RU[s.kind]} {_range(s)}" for s in market.spans if s.kind != "main"
+        f"{i18n.t('kind.' + s.kind)} {_range(s)}" for s in market.spans if s.kind != "main"
     ]
     utc_main = ", ".join(
         f"{st.strftime('%H:%M')}–{en.strftime('%H:%M')}"
@@ -563,22 +569,22 @@ def describe(market: Market, now: datetime) -> MarketView:
 
     if current is not None:
         tone = "open" if current[0] == "main" else "extra"
-        primary = OPEN_RU[current[0]]
-        secondary = f"ещё {fmt_delta(current[2] - now)}"
+        primary = i18n.t("open." + current[0])
+        secondary = i18n.t("left", delta=fmt_delta(current[2] - now))
         sort_seconds = (current[2] - now).total_seconds()
     elif lunch:
         tone = "lunch"
-        primary = "перерыв"
+        primary = i18n.t("lunch")
         secondary = fmt_when(nxt[1], now, market.tz) if nxt else ""
         sort_seconds = (nxt[1] - now).total_seconds() if nxt else 1e12
     elif not trading_today:
         tone = "weekend"
-        primary = "выходной"
+        primary = i18n.t("weekend")
         secondary = fmt_when(nxt[1], now, market.tz) if nxt else ""
         sort_seconds = (nxt[1] - now).total_seconds() if nxt else 1e12
     else:
         tone = "closed"
-        primary = "закрыта"
+        primary = i18n.t("closed")
         secondary = fmt_when(nxt[1], now, market.tz) if nxt else ""
         sort_seconds = (nxt[1] - now).total_seconds() if nxt else 1e12
 
@@ -631,20 +637,20 @@ def _overlap(now: datetime) -> OverlapView:
         return _dedupe([_to_dial(s, e) for s, e in chosen])
 
     if major_on:
-        title = "Высокая волатильность"
-        subtitle = f"Лондон и Нью-Йорк · ещё {fmt_delta(major_on[1] - now)}"
+        title = i18n.t("vol_hot")
+        subtitle = i18n.t("vol_hot_sub", delta=fmt_delta(major_on[1] - now))
         tone = "hot"
     elif asia_on:
-        title = "Токио и Лондон"
-        subtitle = f"пересечение сессий · ещё {fmt_delta(asia_on[1] - now)}"
+        title = i18n.t("vol_asia")
+        subtitle = i18n.t("vol_asia_sub", delta=fmt_delta(asia_on[1] - now))
         tone = "warm"
     elif major_next is not None:
-        title = "Лондон + Нью-Йорк"
-        subtitle = f"пересечение через {fmt_delta(major_next - now)}"
+        title = i18n.t("vol_next")
+        subtitle = i18n.t("vol_next_sub", delta=fmt_delta(major_next - now))
         tone = "idle"
     else:
-        title = "Лондон + Нью-Йорк"
-        subtitle = "на этой неделе пересечения нет"
+        title = i18n.t("vol_next")
+        subtitle = i18n.t("vol_none")
         tone = "idle"
 
     return OverlapView(

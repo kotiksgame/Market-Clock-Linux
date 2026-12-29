@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Биржевые часы для Linux.
+"""Биржевые часы для Linux, Windows и macOS.
 
 Суточный циферблат UTC: цветные дуги — сессии площадок, стрелка суток
 показывает, какое сейчас место в торговых сутках. Сверху — местное время
@@ -13,9 +13,15 @@ from __future__ import annotations
 import argparse
 import math
 import signal
+import sys
 import warnings
 from datetime import timezone
 from zoneinfo import ZoneInfo
+
+import i18n
+import platform_support
+
+platform_support.prepare_runtime()
 
 import cairo
 
@@ -41,6 +47,7 @@ from sessions import (
     ru_date,
     stock_views,
 )
+from i18n import city_title, market_title, plural_open, t
 
 RUSH_COLOR = (0.64, 0.95, 0.62)
 
@@ -78,14 +85,6 @@ def hour_angle(hour: float) -> float:
 
 def face_angle(fraction: float) -> float:
     return -math.pi / 2 + fraction * 2 * math.pi
-
-
-def plural_exchanges(n: int) -> str:
-    if n % 10 == 1 and n % 100 != 11:
-        return f"Открыта {n} биржа"
-    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        return f"Открыто {n} биржи"
-    return f"Открыто {n} бирж"
 
 
 def paint_text(
@@ -263,7 +262,7 @@ class CityBar(Gtk.DrawingArea):
                 family="DejaVu Sans Mono",
             )
             name_color = (0.90, 0.92, 0.94) if view.trading_today or open_now else (0.55, 0.58, 0.63)
-            paint_text(cr, self, city.name, cx, cy + radius + 16, 12, name_color)
+            paint_text(cr, self, city_title(city.market_id), cx, cy + radius + 16, 12, name_color)
             bar_w = min(46, slot * 0.36)
             alpha = 1.0 if open_now else (0.4 if view.trading_today else 0.16)
             cr.set_source_rgba(*view.market.color, alpha)
@@ -698,14 +697,14 @@ class ClockFace(Gtk.DrawingArea):
             return
         lines = []
         for view in views:
-            lines.append(view.market.name)
+            lines.append(market_title(view.market.id))
             lines.append(f"{view.primary} · {view.secondary}")
             lines.append(view.local_line)
             if view.extra_line:
                 lines.append(view.extra_line)
         if views[0].utc_line:
             lines.append(views[0].utc_line)
-        names = {view.market.name for view in views}
+        names = {market_title(view.market.id) for view in views}
         sizes = []
         layouts = []
         for line in lines:
@@ -748,7 +747,7 @@ class ClockFace(Gtk.DrawingArea):
 
 class MainWindow(Gtk.Window):
     def __init__(self, preview=None):
-        super().__init__(title="Биржевые часы")
+        super().__init__(title=t("app"))
         self.preview = preview
         self.hover = None
         self.row_id = None
@@ -832,9 +831,9 @@ class MainWindow(Gtk.Window):
         scroll.set_overlay_scrolling(False)
         scroll.set_vexpand(True)
         listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.fx_head = self._head("Форекс")
+        self.fx_head = self._head(t("forex"))
         self.fx_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        self.stock_head = self._head("Биржи")
+        self.stock_head = self._head(t("stocks"))
         self.stock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         listing.pack_start(self.fx_head, False, False, 0)
         listing.pack_start(self.fx_box, False, False, 0)
@@ -860,21 +859,26 @@ class MainWindow(Gtk.Window):
             self.rows[mid] = (ebox, title, sub, state_l)
             self.stock_box.pack_start(ebox, False, False, 0)
 
-        note = Gtk.Label()
-        note.set_halign(Gtk.Align.START)
-        note.set_xalign(0)
-        note.set_line_wrap(True)
-        note.set_max_width_chars(42)
-        note.set_markup(
-            '<span size="8000" foreground="#7e8792">'
-            "Золотая дуга — Лондон и Нью-Йорк вместе. "
-            "Светло-зелёный сектор — первые и последние 45 минут каждой основной сессии, только пока они идут. "
-            "Дуги в сутках UTC, с летним временем и выходными. Праздники бирж не учтены."
-            "</span>"
-        )
-        panel.pack_start(note, False, False, 0)
+        self.note = Gtk.Label()
+        self.note.set_halign(Gtk.Align.START)
+        self.note.set_xalign(0)
+        self.note.set_line_wrap(True)
+        self.note.set_max_width_chars(42)
+        panel.pack_start(self.note, False, False, 0)
 
-        self.above = Gtk.CheckButton.new_with_label("Поверх всех окон")
+        lang_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.lang_label = Gtk.Label()
+        self.lang_label.set_halign(Gtk.Align.START)
+        self.lang = Gtk.ComboBoxText()
+        self.lang.append("ru", "Русский")
+        self.lang.append("en", "English")
+        self.lang.set_active_id(i18n.current())
+        self.lang.connect("changed", self._on_lang)
+        lang_row.pack_start(self.lang_label, False, False, 0)
+        lang_row.pack_start(self.lang, False, False, 0)
+        panel.pack_start(lang_row, False, False, 0)
+
+        self.above = Gtk.CheckButton.new_with_label(t("above"))
         self.above.connect("toggled", lambda b: self.set_keep_above(b.get_active()))
         self.above.set_halign(Gtk.Align.START)
         panel.pack_start(self.above, False, False, 0)
@@ -980,6 +984,32 @@ class MainWindow(Gtk.Window):
             self.refresh_panel()
         return True
 
+    def _on_lang(self, combo):
+        lang = combo.get_active_id()
+        if not lang or lang == i18n.current():
+            return
+        i18n.set_lang(lang)
+        self.apply_language()
+
+    def apply_language(self):
+        self.set_title(t("app"))
+        self.fx_head.set_markup(
+            f'<span weight="bold" size="9000" foreground="#8b939e">{esc(t("forex"))}</span>'
+        )
+        self.lang_label.set_markup(
+            f'<span size="9000" foreground="#8b939e">{esc(t("language"))}</span>'
+        )
+        self.note.set_markup(
+            f'<span size="8000" foreground="#7e8792">{esc(t("note"))}</span>'
+        )
+        self.above.set_label(t("above"))
+        self.state = build_state()
+        self.clock.state = self.state
+        self.cities.state = self.state
+        self.refresh_panel()
+        self.clock.queue_draw()
+        self.cities.queue_draw()
+
     def refresh_panel(self):
         state = self.state
         local = state.now.astimezone()
@@ -990,7 +1020,7 @@ class MainWindow(Gtk.Window):
             f'<span font="DejaVu Sans Mono 30" weight="bold">{state.now:%H:%M:%S}</span>'
             f' <span size="12000" foreground="#9aa3ad">UTC</span>'
         )
-        tz_name = local.tzname() or "местное"
+        tz_name = local.tzname() or t("local_tz")
         self.local_l.set_markup(
             f'<span font="DejaVu Sans Mono 14" foreground="#d5dae1">{local:%H:%M:%S}</span>'
             f' <span size="11000" foreground="#9aa3ad">{esc(tz_name)}</span>'
@@ -1007,10 +1037,10 @@ class MainWindow(Gtk.Window):
         self._banner_rgb[:] = BANNER_BAR[ov.tone]
         self.banner_bar.queue_draw()
 
-        head = "Биржи · " + (
-            plural_exchanges(state.open_stocks).lower()
+        head = (
+            t("stocks_open", status=plural_open(state.open_stocks))
             if state.open_stocks
-            else "сейчас закрыты"
+            else t("stocks_closed")
         )
         self.stock_head.set_markup(
             f'<span weight="bold" size="9000" foreground="#8b939e">{esc(head)}</span>'
@@ -1027,7 +1057,7 @@ class MainWindow(Gtk.Window):
         for mid, (_ebox, title, sub, state_l) in self.rows.items():
             view = state.markets[mid]
             title.set_markup(
-                f'<span weight="bold" size="10400">{esc(view.market.name)}</span>'
+                f'<span weight="bold" size="10400">{esc(market_title(view.market.id))}</span>'
             )
             sub.set_markup(
                 f'<span size="8400" foreground="#b7bec7">{esc(view.local_line)}</span>'
@@ -1072,7 +1102,16 @@ def main():
     parser = argparse.ArgumentParser(description="Биржевые часы — торговые сессии на циферблате 24 часа")
     parser.add_argument("--preview", metavar="PNG", help="сохранить снимок окна и выйти")
     parser.add_argument("--check", action="store_true", help="проверить расписание и выйти")
+    parser.add_argument("--version", action="store_true", help="показать версию и выйти")
+    parser.add_argument("--lang", choices=("ru", "en"), help="язык интерфейса")
     args = parser.parse_args()
+    if args.lang:
+        i18n.set_lang(args.lang)
+    else:
+        i18n.load()
+    if args.version:
+        print(platform_support.VERSION)
+        return
     if args.check:
         from sessions import check
 
@@ -1081,7 +1120,8 @@ def main():
 
     warnings.filterwarnings("ignore", category=DeprecationWarning)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: Gtk.main_quit() or False)
+    if sys.platform != "win32" and hasattr(GLib, "unix_signal_add"):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: Gtk.main_quit() or False)
 
     settings = Gtk.Settings.get_default()
     if settings is not None:
@@ -1100,6 +1140,7 @@ def main():
     )
 
     win = MainWindow(preview=args.preview)
+    win.apply_language()
     win.show_all()
     _paint_viewports(win)
     Gtk.main()
